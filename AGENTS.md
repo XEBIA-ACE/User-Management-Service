@@ -5,21 +5,21 @@
 | Technology | Role |
 |---|---|
 | **Node.js 20 LTS** | Runtime environment |
-| **Express.js 4.x** | HTTP server and routing framework |
-| **PostgreSQL 16** | Primary relational data store |
-| **pg / node-postgres** | PostgreSQL client for Node.js |
-| **jsonwebtoken** | JWT signing and verification |
-| **bcryptjs** | Password hashing |
-| **speakeasy / otplib** | OTP generation and verification |
-| **nodemailer** | OTP delivery via email |
-| **zod** | Request schema validation |
-| **dotenv** | Environment variable loading |
-| **winston** | Structured logging |
+| **Express 4.x** | HTTP server and routing framework |
+| **jsonwebtoken** | JWT creation, signing, and verification |
+| **bcryptjs** | Password hashing and comparison |
+| **mysql2** | MySQL driver with promise support |
+| **AWS RDS (MySQL 8.x)** | Managed relational database |
+| **Sequelize 6.x** | ORM for schema definition, migrations, and queries |
+| **express-validator** | Request body/param validation middleware |
 | **helmet** | HTTP security headers |
-| **express-rate-limit** | Rate limiting on auth endpoints |
+| **cors** | Cross-origin resource sharing middleware |
+| **morgan** | HTTP request logging |
+| **dotenv** | Environment variable loading |
+| **Winston** | Structured application logging |
 | **Jest** | Unit and integration test runner |
-| **supertest** | HTTP integration testing against Express |
-| **node-pg-migrate** | Database migration management |
+| **Supertest** | HTTP integration testing against Express app |
+| **nodemon** | Development auto-reload |
 | **ESLint + Prettier** | Code style enforcement |
 
 ---
@@ -30,251 +30,226 @@
 user-management-service/
 ├── src/
 │   ├── config/
-│   │   ├── db.js                  # pg Pool initialisation and export
-│   │   ├── env.js                 # Validated env vars via zod (throws on bad config)
-│   │   └── logger.js              # Winston logger instance
+│   │   ├── database.js          # Sequelize instance, RDS connection config
+│   │   ├── jwt.js               # JWT secret, expiry constants, sign/verify helpers
+│   │   └── app.js               # Express app factory (no listen call)
 │   ├── controllers/
-│   │   ├── auth.controller.js     # register, login, logout handlers
-│   │   ├── otp.controller.js      # sendOtp, verifyOtp handlers
-│   │   └── account.controller.js  # getProfile, updateProfile, deleteAccount handlers
-│   ├── middlewares/
-│   │   ├── authenticate.js        # JWT verification middleware
-│   │   ├── validate.js            # Zod schema validation middleware factory
-│   │   ├── rateLimiter.js         # express-rate-limit configurations
-│   │   └── errorHandler.js        # Centralised error-handling middleware
+│   │   └── auth.controller.js   # Route handler functions: register, login, logout, verify
+│   ├── middleware/
+│   │   ├── authenticate.js      # JWT verification middleware, attaches req.user
+│   │   ├── errorHandler.js      # Centralised error handler, maps errors to HTTP codes
+│   │   └── validate.js          # express-validator result checker middleware
 │   ├── models/
-│   │   ├── user.model.js          # SQL queries for users table (CRUD)
-│   │   └── otp.model.js           # SQL queries for otp_tokens table
+│   │   └── user.model.js        # Sequelize User model: id, email, passwordHash, isVerified, createdAt, updatedAt
+│   ├── repositories/
+│   │   └── user.repository.js   # All DB queries: findByEmail, findById, create, updateVerified
 │   ├── routes/
-│   │   ├── index.js               # Mounts all routers under /api/v1
-│   │   ├── auth.routes.js         # POST /register, POST /login, POST /logout
-│   │   ├── otp.routes.js          # POST /otp/send, POST /otp/verify
-│   │   └── account.routes.js      # GET /account, PUT /account, DELETE /account
-│   ├── schemas/
-│   │   ├── auth.schema.js         # Zod schemas for register and login payloads
-│   │   ├── otp.schema.js          # Zod schema for OTP payloads
-│   │   └── account.schema.js      # Zod schema for account update payload
+│   │   └── auth.routes.js       # Express Router: POST /register, POST /login, POST /logout, GET /verify
 │   ├── services/
-│   │   ├── auth.service.js        # Business logic: hashing, token issuance
-│   │   ├── otp.service.js         # OTP generation, storage, expiry, verification
-│   │   └── account.service.js     # Profile fetch, update, soft/hard delete logic
+│   │   └── auth.service.js      # Business logic: enforces email uniqueness, hashes passwords, issues tokens
 │   ├── utils/
-│   │   ├── jwt.js                 # signToken, verifyToken helpers
-│   │   ├── hash.js                # hashPassword, comparePassword helpers
-│   │   └── errors.js              # AppError class and HTTP error factories
-│   └── app.js                     # Express app setup (no listen call)
+│   │   ├── logger.js            # Winston logger instance
+│   │   └── apiResponse.js       # Standardised JSON response helpers: success(), error()
+│   └── server.js                # Entry point: loads env, calls app.listen
 ├── migrations/
-│   ├── 001_create_users.sql       # users table DDL
-│   └── 002_create_otp_tokens.sql  # otp_tokens table DDL
+│   └── 20240101000000-create-users.js  # Sequelize migration for users table
+├── seeders/                     # Optional Sequelize seeders for dev/test data
 ├── tests/
 │   ├── unit/
 │   │   ├── services/
-│   │   │   ├── auth.service.test.js
-│   │   │   ├── otp.service.test.js
-│   │   │   └── account.service.test.js
+│   │   │   └── auth.service.test.js
+│   │   ├── middleware/
+│   │   │   └── authenticate.test.js
 │   │   └── utils/
-│   │       ├── jwt.test.js
-│   │       └── hash.test.js
+│   │       └── apiResponse.test.js
 │   ├── integration/
-│   │   ├── auth.routes.test.js
-│   │   ├── otp.routes.test.js
-│   │   └── account.routes.test.js
+│   │   └── auth.routes.test.js  # Supertest against full Express app with test DB
 │   └── helpers/
-│       ├── db.helper.js           # Test DB setup/teardown utilities
-│       └── fixtures.js            # Reusable test data factories
-├── .env.example                   # All required env keys with placeholder values
-├── .eslintrc.js                   # ESLint config (airbnb-base + prettier)
-├── .prettierrc                    # Prettier config
+│       └── testDb.js            # Test DB setup/teardown utilities
+├── .env.example                 # Template for required environment variables
+├── .env.test                    # Environment overrides for test runs
+├── .eslintrc.js                 # ESLint config (eslint:recommended + prettier)
+├── .prettierrc                  # Prettier config
 ├── .gitignore
-├── docker-compose.yml             # App + PostgreSQL services
+├── docker-compose.yml           # Local dev: app + MySQL container
+├── docker-compose.test.yml      # CI: app + isolated MySQL test container
 ├── Dockerfile
 ├── jest.config.js
 ├── package.json
-├── tasks.md                       # Created by agent before implementation begins
-└── AGENTS.md                      # This file
+├── tasks.md                     # Agent-generated task checklist (created before coding)
+└── AGENTS.md                    # This file
 ```
 
 ---
 
 ## 3. Required Workflow
 
-The agent **must** follow these steps in order. Do not skip or reorder steps.
+The agent **must** follow these steps in order. Do not skip or reorder them.
 
-### Step 1 — Read and Understand Specifications
-- Read all story-level spec documents provided in the repository or prompt context.
-- Identify every endpoint, data model, business rule, and acceptance criterion.
-- Flag any ambiguity as a comment in `tasks.md` before proceeding.
+### Step 1 — Read Specifications
+- Read all story/spec files provided in the repository before writing any code.
+- Identify all acceptance criteria, edge cases, and constraints.
+- Note every API endpoint, request schema, and expected response code.
 
 ### Step 2 — Create `tasks.md`
-- Create `tasks.md` at the project root **before writing any source code**.
-- Break work into atomic tasks, each tagged with a type: `[SETUP]`, `[MODEL]`, `[SERVICE]`, `[ROUTE]`, `[TEST]`, `[CONFIG]`.
-- Example entry:
-  ```
-  - [ ] [MODEL] Create user.model.js with findByEmail, createUser, deleteUser functions
-  - [ ] [SERVICE] Implement auth.service.js: registerUser hashes password, stores user, returns JWT
-  ```
-- Check off tasks (`[x]`) as they are completed.
-
-### Step 3 — Environment and Configuration
-- Copy `.env.example` to `.env` (never commit `.env`).
-- Implement `src/config/env.js` first — all other modules must import from it.
-- Required env vars to define in `.env.example`:
-  ```
-  NODE_ENV=development
-  PORT=3000
-  DATABASE_URL=postgres://user:password@localhost:5432/user_mgmt
-  JWT_SECRET=changeme
-  JWT_EXPIRES_IN=15m
-  JWT_REFRESH_SECRET=changeme_refresh
-  JWT_REFRESH_EXPIRES_IN=7d
-  OTP_EXPIRY_SECONDS=300
-  SMTP_HOST=
-  SMTP_PORT=587
-  SMTP_USER=
-  SMTP_PASS=
-  BCRYPT_SALT_ROUNDS=12
+- Create `tasks.md` in the project root before writing any implementation code.
+- Break the work into atomic, checkable tasks grouped by layer (config → models → repositories → services → controllers → routes → middleware → tests → Docker → CI).
+- Mark each task `[ ]` unchecked. Check off `[x]` as each is completed.
+- Example format:
+  ```markdown
+  ## Tasks
+  ### Config
+  - [ ] Create src/config/database.js with Sequelize + RDS config
+  - [ ] Create src/config/jwt.js with sign/verify helpers
+  ### Models
+  - [ ] Define User Sequelize model with required fields
+  ...
   ```
 
-### Step 4 — Database Migrations
-- Write raw SQL migration files in `migrations/` (numbered, sequential).
-- `001_create_users.sql` must include: `id` (UUID default gen_random_uuid()), `email` (unique, not null), `password_hash`, `is_verified` (boolean default false), `created_at`, `updated_at`, `deleted_at` (nullable for soft delete).
-- `002_create_otp_tokens.sql` must include: `id`, `user_id` (FK → users), `token_hash`, `expires_at`, `used` (boolean), `created_at`.
-- Run migrations via `node-pg-migrate` — add `npm run migrate` script to `package.json`.
+### Step 3 — Scaffold Configuration First
+- Implement `src/config/database.js`, `src/config/jwt.js`, and `src/config/app.js`.
+- Load all secrets exclusively from `process.env`; never hardcode credentials.
+- Verify Sequelize can connect before proceeding.
 
-### Step 5 — Implement in Dependency Order
-Implement files strictly in this order to avoid circular dependencies:
+### Step 4 — Implement Layer by Layer (bottom-up)
+Follow this strict order:
+1. `migrations/` — define the users table schema
+2. `src/models/` — Sequelize model
+3. `src/repositories/` — raw DB access functions
+4. `src/services/` — business logic consuming repositories
+5. `src/controllers/` — thin handlers calling services
+6. `src/middleware/` — validation, authentication, error handling
+7. `src/routes/` — wire controllers and middleware to Express Router
+8. `src/config/app.js` — mount routes, apply global middleware
+9. `src/server.js` — call `app.listen`
 
-1. `src/utils/errors.js`
-2. `src/utils/hash.js`
-3. `src/utils/jwt.js`
-4. `src/config/db.js`
-5. `src/models/user.model.js`
-6. `src/models/otp.model.js`
-7. `src/services/auth.service.js`
-8. `src/services/otp.service.js`
-9. `src/services/account.service.js`
-10. `src/schemas/*.js` (all schemas)
-11. `src/middlewares/*.js` (all middlewares)
-12. `src/controllers/*.js` (all controllers)
-13. `src/routes/*.js` (all routes)
-14. `src/app.js`
-15. `src/server.js` (entry point — calls `app.listen`)
+### Step 5 — Write Tests Alongside Each Layer
+- Write unit tests for every service and utility function immediately after implementing that file.
+- Write integration tests for routes after all layers are complete.
+- All tests must pass before moving to Docker/CI steps.
 
-### Step 6 — Write Tests
-- Write unit tests for every service and utility function before marking any task complete.
-- Write integration tests for every route using `supertest` against a test database.
-- Tests must pass `npm test` with no failures before proceeding to Step 7.
+### Step 6 — Docker and CI Configuration
+- Write `Dockerfile` and `docker-compose.yml`.
+- Confirm `docker-compose up` starts a working local environment.
+- Write the CI pipeline file (`.github/workflows/ci.yml`).
 
 ### Step 7 — Validate
-- Run `npm run lint` — zero errors permitted.
-- Run `npm test -- --coverage` — coverage must be ≥ 90% for all metrics (statements, branches, functions, lines).
-- Run `docker compose up --build` and confirm the service starts and `/api/v1/health` returns `200 OK`.
-- Check off all tasks in `tasks.md`.
+- Run `npm run lint` — zero errors.
+- Run `npm test -- --coverage` — coverage must meet 90% threshold.
+- Run `docker-compose -f docker-compose.test.yml up --abort-on-container-exit` — all tests pass in container.
+- Update `tasks.md` to mark all tasks complete.
 
 ---
 
 ## 4. Coding Conventions
 
+### General
+- Use **ES Modules** (`"type": "module"` in `package.json`) with named exports.
+- All async functions must use `async/await`; no raw Promise chains.
+- Never use `var`; use `const` by default, `let` only when reassignment is required.
+- Maximum function length: **30 lines**. Extract helpers if exceeded.
+- No `console.log`; use the Winston logger from `src/utils/logger.js`.
+
 ### Naming
-- **Files:** `kebab-case` for all files (e.g., `auth.service.js`, `otp.routes.js`).
-- **Variables/functions:** `camelCase`.
-- **Classes:** `PascalCase` (e.g., `AppError`).
-- **Constants:** `SCREAMING_SNAKE_CASE` for true constants (e.g., `JWT_ALGORITHM`).
-- **Database columns:** `snake_case` in SQL; map to `camelCase` in model layer.
+| Construct | Convention | Example |
+|---|---|---|
+| Files | `kebab-case` | `auth.service.js` |
+| Classes | `PascalCase` | `UserRepository` |
+| Functions/variables | `camelCase` | `findByEmail` |
+| Constants/env keys | `UPPER_SNAKE_CASE` | `JWT_SECRET` |
+| Database columns | `snake_case` | `password_hash` |
+| Sequelize model fields | `camelCase` (mapped via `field:`) | `passwordHash` |
 
 ### Architecture Patterns
-- **Strict layering:** Routes → Controllers → Services → Models. Controllers must not contain business logic. Models must not contain business logic — only parameterised SQL queries.
-- **No raw SQL outside models.** All database interaction lives in `src/models/`.
-- **Services are framework-agnostic.** Services must not import Express, `req`, or `res`.
-- **Dependency injection for DB:** Pass the `pg` pool into model functions or use a module-level singleton — do not instantiate connections inside service functions.
-- **Async/await everywhere.** No callback-style code. All async errors must be caught and forwarded to `next(err)`.
-
-### Error Handling
-- Define `AppError` in `src/utils/errors.js` extending the native `Error` class with `statusCode` and `isOperational` properties.
-- All controllers must wrap logic in `try/catch` and call `next(error)`.
-- The `errorHandler` middleware must distinguish operational errors (return JSON) from programmer errors (log and return 500).
+- **Repository pattern**: controllers and services must never import Sequelize models directly — only repositories may.
+- **Service layer**: all business rules (uniqueness check, password hashing, token issuance) live exclusively in `auth.service.js`.
+- **Controller thinness**: controllers only call one service method, then call `apiResponse.success()` or pass errors to `next(err)`.
+- **Centralised error handling**: all errors must be thrown as instances of a typed `AppError` class and caught by `errorHandler.js` middleware.
+- **No business logic in routes**: routes only apply middleware chains and delegate to controllers.
 
 ### Security
-- Passwords must be hashed with `bcryptjs` using `BCRYPT_SALT_ROUNDS` from env — never store plaintext.
-- OTP values must be hashed before storage in the database.
-- JWTs must use `HS256` algorithm minimum; store only `userId` and `email` in payload.
-- All auth endpoints must be behind `rateLimiter` middleware.
-- Apply `helmet()` globally in `app.js`.
-- Validate all request bodies through Zod schemas via the `validate` middleware before reaching controllers.
+- Hash passwords with `bcryptjs` using a minimum salt rounds value of **12**.
+- Sign JWTs with `RS256` algorithm using a private key loaded from `process.env.JWT_PRIVATE_KEY`.
+- Set JWT access token expiry to **15 minutes**; refresh token expiry to **7 days**.
+- Always use parameterised queries via Sequelize; never interpolate user input into SQL strings.
+- Apply `helmet()` and `cors()` as the first two global middleware in `app.js`.
 
-### Style
-- Prettier enforced: 2-space indent, single quotes, trailing commas (ES5), 100-char line width.
-- ESLint: `eslint-config-airbnb-base` + `eslint-plugin-prettier`.
-- No `console.log` in source code — use the Winston logger exclusively.
+### HTTP Response Standards
+- Use `src/utils/apiResponse.js` for all responses:
+  ```js
+  // Success
+  { "status": "success", "data": { ... } }
+  // Error
+  { "status": "error", "message": "...", "code": "ERROR_CODE" }
+  ```
+- HTTP status codes: `201` for resource creation, `200` for all other successes, `400` for validation errors, `401` for auth failures, `409` for conflicts (duplicate email), `500` for unhandled server errors.
 
 ---
 
 ## 5. Testing
 
-### Setup
-- Use **Jest 29** as the test runner.
-- Use **supertest** for HTTP-layer integration tests.
-- Set `NODE_ENV=test` during all test runs.
-- Integration tests connect to a dedicated test database (`user_mgmt_test`); configure via `DATABASE_URL_TEST` env var.
-
-### `jest.config.js`
+### Framework Setup (`jest.config.js`)
 ```js
-module.exports = {
+export default {
   testEnvironment: 'node',
-  coverageDirectory: 'coverage',
+  transform: {},                      // ESM — no Babel transform needed
+  coverageProvider: 'v8',
   collectCoverageFrom: ['src/**/*.js'],
-  coverageThresholds: {
+  coverageThreshold: {
     global: {
-      statements: 90,
-      branches: 90,
-      functions: 90,
       lines: 90,
+      functions: 90,
+      branches: 90,
+      statements: 90,
     },
   },
   testMatch: ['**/tests/**/*.test.js'],
-  setupFilesAfterFramework: ['./tests/helpers/db.helper.js'],
+  setupFilesAfterFramework: ['./tests/helpers/testDb.js'],
 };
 ```
 
 ### Unit Tests (`tests/unit/`)
-- Mock all external dependencies (database, email, JWT) using `jest.mock()`.
-- Each service function must have tests for: happy path, invalid input, and error propagation.
-- Each utility function must have tests for: expected output, edge cases, and thrown errors.
-- Example structure for `auth.service.test.js`:
-  ```js
-  describe('AuthService.registerUser', () => {
-    it('should hash the password before storing', async () => { ... });
-    it('should throw AppError if email already exists', async () => { ... });
-    it('should return a signed JWT on success', async () => { ... });
-  });
-  ```
+- Mock all repository calls using `jest.mock()` — unit tests must never touch a real database.
+- Mock `bcryptjs` and `jsonwebtoken` where testing service logic that uses them.
+- Each test file must include tests for: happy path, input validation failure, and all named error conditions.
+- Required unit test files:
+  - `auth.service.test.js` — covers `register`, `login`, `logout`, `verifyToken`
+  - `authenticate.test.js` — covers valid token, expired token, missing token, tampered token
+  - `apiResponse.test.js` — covers `success()` and `error()` shape
 
 ### Integration Tests (`tests/integration/`)
-- Use `supertest(app)` — import `app.js`, not `server.js`.
-- Run migrations against the test DB in `beforeAll`; truncate tables in `beforeEach`; drop schema in `afterAll`.
-- Test every route for: `2xx` success, `4xx` validation failure, `4xx` auth failure, and `5xx` simulated error.
-- Do **not** mock the database in integration tests — use the real test DB.
+- Use **Supertest** to make real HTTP requests against the Express app.
+- Point to a dedicated test MySQL database via `.env.test`.
+- Run `sequelize.sync({ force: true })` in `beforeAll` and `sequelize.close()` in `afterAll`.
+- Required integration test scenarios for `auth.routes.test.js`:
+  - `POST /register` — success (201), duplicate email (409), missing fields (400), weak password (400)
+  - `POST /login` — success (200 + token), wrong password (401), unknown email (401)
+  - `POST /logout` — success with valid token (200), missing token (401)
+  - `GET /verify` — valid token (200), expired token (401), tampered token (401)
 
 ### Running Tests
 ```bash
-npm test                        # Run all tests
-npm test -- --coverage          # Run with coverage report
-npm test -- --testPathPattern=unit   # Unit tests only
-npm test -- --testPathPattern=integration  # Integration tests only
+# All tests with coverage
+npm test -- --coverage
+
+# Unit tests only
+npm run test:unit
+
+# Integration tests only
+npm run test:integration
+
+# Watch mode during development
+npm run test:watch
 ```
 
-### `package.json` Scripts
+Add these scripts to `package.json`:
 ```json
-{
-  "scripts": {
-    "start": "node src/server.js",
-    "dev": "nodemon src/server.js",
-    "test": "NODE_ENV=test jest --forceExit --detectOpenHandles",
-    "lint": "eslint src/ tests/",
-    "lint:fix": "eslint src/ tests/ --fix",
-    "migrate": "node-pg-migrate up",
-    "migrate:test": "DATABASE_URL=$DATABASE_URL_TEST node-pg-migrate up"
-  }
+"scripts": {
+  "test": "node --experimental-vm-modules node_modules/.bin/jest",
+  "test:unit": "jest tests/unit",
+  "test:integration": "jest tests/integration",
+  "test:watch": "jest --watch",
+  "test:coverage": "jest --coverage"
 }
 ```
 
@@ -284,58 +259,141 @@ npm test -- --testPathPattern=integration  # Integration tests only
 
 ### `Dockerfile`
 ```dockerfile
-# ── Build stage ──────────────────────────────────────────────────
+# ---- Build Stage ----
 FROM node:20-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 
-# ── Production stage ─────────────────────────────────────────────
-FROM node:20-alpine AS production
+# ---- Runtime Stage ----
+FROM node:20-alpine AS runtime
 WORKDIR /app
-
-# Create non-root user
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
-
+ENV NODE_ENV=production
 COPY --from=builder /app/node_modules ./node_modules
-COPY . .
-
-RUN chown -R appuser:appgroup /app
+COPY src ./src
+COPY migrations ./migrations
+COPY package.json ./
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 USER appuser
-
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://localhost:3000/api/v1/health || exit 1
-
 CMD ["node", "src/server.js"]
 ```
 
-### `docker-compose.yml`
+### `docker-compose.yml` (Local Development)
 ```yaml
 version: '3.9'
-
 services:
   app:
     build: .
     ports:
       - "3000:3000"
     environment:
-      NODE_ENV: production
-      DATABASE_URL: postgres://pguser:pgpass@db:5432/user_mgmt
-    env_file:
-      - .env
+      NODE_ENV: development
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: user_management
+      DB_USER: appuser
+      DB_PASSWORD: apppassword
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY}
     depends_on:
-      db:
+      mysql:
         condition: service_healthy
-    restart: unless-stopped
-
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: pguser
-      POSTGRES_PASSWORD: pgpass
-      POSTGRES_DB: user_mgmt
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - ./src:/app/src   # hot-reload in dev only
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: user_management
+      MYSQL_USER: appuser
+      MYSQL_PASSWORD: apppassword
+      MYSQL_ROOT_PASSWORD: rootpassword
+    ports:
+      - "3306:3306"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pguser
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+volumes:
+  mysql_data:
+```
+
+### `docker-compose.test.yml` (CI Integration Tests)
+```yaml
+version: '3.9'
+services:
+  app-test:
+    build: .
+    environment:
+      NODE_ENV: test
+      DB_HOST: mysql-test
+      DB_PORT: 3306
+      DB_NAME: user_management_test
+      DB_USER: testuser
+      DB_PASSWORD: testpassword
+    command: npm test -- --coverage --forceExit
+    depends_on:
+      mysql-test:
+        condition: service_healthy
+
+  mysql-test:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: user_management_test
+      MYSQL_USER: testuser
+      MYSQL_PASSWORD: testpassword
+      MYSQL_ROOT_PASSWORD: rootpassword
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+```
+
+### `.github/workflows/ci.yml`
+```yaml
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run lint
+
+  test:
+    runs-on: ubuntu-latest
+    needs: lint
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: user_management_test
+          MYSQL_USER: testuser
+          MYSQL_PASSWORD: testpassword
+          MYSQL_ROOT_PASSWORD: rootpassword
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - uses: actions/checkout
