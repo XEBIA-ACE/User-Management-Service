@@ -41,6 +41,16 @@ jobs:
       with:
         sarif_file: snyk-sca-0.sarif
         category: snyk-sca-0
+    - name: Snyk SCA scan - app/package.json
+      run: snyk test --severity-threshold=high --file=package.json --sarif-file-output="$GITHUB_WORKSPACE/snyk-sca-1.sarif"
+      working-directory: app
+    - name: Upload snyk-sca-1 SARIF results
+      uses: github/codeql-action/upload-sarif@v3
+      if: always() && hashFiles('snyk-sca-1.sarif') != ''
+      continue-on-error: true
+      with:
+        sarif_file: snyk-sca-1.sarif
+        category: snyk-sca-1
   container:
     runs-on: ubuntu-latest
     steps:
